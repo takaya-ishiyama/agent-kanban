@@ -43,15 +43,9 @@ struct Draft {
 #[tauri::command]
 fn create_session(db: Db<'_>, draft: Draft) -> Result<Vec<Session>> {
     write(db, |store| {
-        let path = fs::canonicalize(draft.project_path).map_err(|e| e.to_string())?;
-        if !path.is_dir() || draft.title.trim().is_empty() || draft.instruction.trim().is_empty()
-            || draft.instruction.trim_start().starts_with('-') {
-            return Err("ディレクトリ・タイトル・指示文を確認してください（先頭の - は不可）".into());
-        }
-        let mut s = Session::new(draft.title, path.to_string_lossy().into_owned(), draft.instruction, draft.agent);
+        let mut s = Session::validated(&draft.title, &draft.project_path, &draft.instruction, draft.agent)?;
         s.issue_number = draft.issue_number;
         s.pr_number = draft.pr_number;
-        s.branch = git::branch(&s.project_path).unwrap_or_default();
         if draft.worktree {
             s.branch = format!("agent/{}", &s.id[..10]);
             let target = store.path.with_file_name("worktrees").join(&s.id).to_string_lossy().into_owned();
@@ -60,6 +54,25 @@ fn create_session(db: Db<'_>, draft: Draft) -> Result<Vec<Session>> {
         }
         store.sessions.insert(0, s);
         Ok(true)
+    })
+}
+
+#[tauri::command]
+fn edit_session(db: Db<'_>, id: String, draft: Draft) -> Result<Vec<Session>> {
+    write(db, |store| {
+        let s = store.sessions.iter_mut().find(|s| s.id == id).ok_or("セッションがありません")?;
+        s.edit(&draft.title, &draft.project_path, &draft.instruction, draft.agent)?;
+        Ok(true)
+    })
+}
+
+#[tauri::command]
+fn send_instruction(db: Db<'_>, id: String, text: String) -> Result<Vec<Session>> {
+    write(db, |store| {
+        let s = store.sessions.iter_mut().find(|s| s.id == id).ok_or("セッションがありません")?;
+        let status = s.status;
+        s.send_instruction(&text)?;
+        Ok(s.status != status)
     })
 }
 
@@ -153,6 +166,6 @@ fn main() {
             app.manage(Mutex::new(Store::load(dir.join("sessions.json")).map_err(std::io::Error::other)?));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_sessions, create_session, update_session, delete_session, seed, terminal, github])
+        .invoke_handler(tauri::generate_handler![list_sessions, create_session, edit_session, send_instruction, update_session, delete_session, seed, terminal, github])
         .run(tauri::generate_context!()).expect("agent-kanban failed");
 }

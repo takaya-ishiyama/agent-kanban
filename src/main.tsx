@@ -10,7 +10,8 @@ declare global {
 }
 const { invoke } = window.__TAURI__.core;
 const keys = Object.keys(columns) as Column[];
-const agentName = (s: Session) => (s.agent === "Claude" ? "Claude Code" : s.agent === "Codex" ? "Codex" : "Muse");
+const agentName = (s: Session) =>
+  s.agent === "Claude" ? "Claude Code" : s.agent === "Codex" ? "Codex" : "Muse";
 function GithubInfo({ session }: { session: Session }) {
   const [items, update] = useState<string[]>([]);
   const { id, issue_number, pr_number, sample } = session;
@@ -51,6 +52,7 @@ function App() {
     [error, fail] = useState(""),
     [busy, lock] = useState(false),
     [hover, over] = useState("");
+  const [editing, edit] = useState<Session | null>(null);
   const [dir, path] = useState(""),
     [instruction, write] = useState("");
   const dialog = useRef<HTMLDialogElement>(null),
@@ -98,6 +100,8 @@ function App() {
     if (!busy && all.some((s) => s.id === id)) void sync("update_session", { id, status });
   }
   function add() {
+    edit(null);
+    fail("");
     path(project.startsWith("/demo/") ? "" : project);
     dialog.current?.showModal();
   }
@@ -282,6 +286,44 @@ function App() {
             <GithubInfo key={detail.id} session={detail} />
             <h3>指示文</h3>
             <p>{detail.instruction}</p>
+            {detail.status === "todo" && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  fail("");
+                  edit(detail);
+                  path(detail.project_path);
+                  dialog.current?.showModal();
+                }}
+              >
+                編集
+              </button>
+            )}
+            {detail.started && !detail.sample && (
+              <form
+                key={id}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const text = String(new FormData(form).get("text") ?? "");
+                  if (!busy && text.trim() && (await sync("send_instruction", { id, text })))
+                    form.reset();
+                }}
+              >
+                <div className="row">
+                  <input
+                    name="text"
+                    aria-label="追加指示"
+                    placeholder="追加指示"
+                    required
+                    disabled={busy}
+                  />
+                  <button disabled={busy} className="primary">
+                    送信
+                  </button>
+                </div>
+              </form>
+            )}
             <h3>ログ末尾</h3>
             <pre>{detail.log || (detail.sample ? "[sample] " + badge(detail) : "出力なし")}</pre>
             <div className="actions">
@@ -317,17 +359,19 @@ function App() {
           </section>
         </div>
       )}
-      <dialog ref={dialog}>
+      <dialog ref={dialog} onClose={() => edit(null)}>
         <form
+          key={editing?.id ?? "new"}
           onSubmit={async (e) => {
             e.preventDefault();
             const form = e.currentTarget,
               data = new FormData(form);
-            const ok = await sync("create_session", {
+            const ok = await sync(editing ? "edit_session" : "create_session", {
+              id: editing?.id,
               draft: {
                 title: data.get("title"),
                 project_path: dir,
-                instruction,
+                instruction: data.get("instruction"),
                 agent: data.get("agent"),
                 worktree: data.has("worktree"),
                 issue_number: Number(data.get("issue")) || null,
@@ -337,6 +381,7 @@ function App() {
             if (ok) {
               dialog.current?.close();
               form.reset();
+              if (editing) return;
               write("");
               pick("");
               select("");
@@ -344,7 +389,7 @@ function App() {
             }
           }}
         >
-          <h2>セッション追加</h2>
+          <h2>{editing ? "セッション編集" : "セッション追加"}</h2>
           <label>プロジェクト</label>
           <div className="row">
             <input
@@ -371,38 +416,46 @@ function App() {
           </div>
           <label>
             タイトル
-            <input name="title" required />
+            <input name="title" defaultValue={editing?.title} required />
           </label>
           <label>
             指示文
             <textarea
               required
               rows={5}
-              value={instruction}
-              onChange={(e) => write(e.target.value)}
+              name="instruction"
+              value={editing?.instruction ?? instruction}
+              onChange={(e) => {
+                if (editing) edit({ ...editing, instruction: e.target.value });
+                else write(e.target.value);
+              }}
             />
           </label>
           <div className="row">
-            <select name="agent" aria-label="エージェント">
+            <select defaultValue={editing?.agent} name="agent" aria-label="エージェント">
               <option value="Claude">Claude Code</option>
               <option>Muse</option>
               <option>Codex</option>
             </select>
-            <label>
-              <input type="checkbox" name="worktree" /> worktree を作成
-            </label>
+            {!editing && (
+              <label>
+                <input type="checkbox" name="worktree" /> worktree を作成
+              </label>
+            )}
           </div>
-          <div className="row">
-            <input name="issue" type="number" min="1" placeholder="Issue #" />
-            <input name="pr" type="number" min="1" placeholder="PR #" />
-          </div>
+          {!editing && (
+            <div className="row">
+              <input name="issue" type="number" min="1" placeholder="Issue #" />
+              <input name="pr" type="number" min="1" placeholder="PR #" />
+            </div>
+          )}
           {error && <p role="alert">{error}</p>}
           <div className="row">
             <button type="button" onClick={() => dialog.current?.close()}>
               キャンセル
             </button>
             <button className="primary" disabled={busy}>
-              未着手に追加
+              {editing ? "保存" : "未着手に追加"}
             </button>
           </div>
         </form>
