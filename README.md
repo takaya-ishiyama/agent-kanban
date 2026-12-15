@@ -1,0 +1,78 @@
+# agent-kanban
+
+Linux / macOS で Claude Code と Muse の作業を追う Tauri 2 デスクトップアプリ。プロジェクト別にセッションを絞り、返答待ちやエラー停止を確認してターミナルに戻れます。
+
+## 開発環境
+
+Node.js 24、pnpm 12.21.0、Rust stable（rustup と Cargo）、Git、tmux が必要です。GitHub 連携には認証済みの gh を使います。利用するエージェントの CLI をインストールして認証し、起動元の PATH から実行できるようにしてください。
+
+### Linux（Ubuntu 24.04）
+
+```sh
+sudo apt update
+sudo apt install build-essential curl file pkg-config libssl-dev libwebkit2gtk-4.1-dev \
+  libappindicator3-dev librsvg2-dev libxdo-dev patchelf git tmux gh xterm
+```
+
+### macOS
+
+```sh
+xcode-select --install
+brew install git tmux gh
+```
+
+Terminal.app を開く際にオートメーションの許可を求められる場合があります。
+
+### 起動
+
+```sh
+npm install --global pnpm@12.21.0
+cargo install tauri-cli --version '^2' --locked
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+配布用インストーラーの生成は無効です。実行バイナリは `pnpm run build` で生成します。Vite+ 1.10.0 の vp はテスト、lint、整形に使用します。vp build は専用の Vite エイリアスを要求するため、Tauri の開発・ビルド処理からは指定版の Vite 8.3.8 を直接呼びます。フロントは Tauri の IPC に依存します。
+
+## 動作確認
+
+1. 左下の「サンプルを投入」で7枚を表示します。検索、状態フィルタ、ドラッグ、詳細表示を試し、「サンプルを消去」で取り除けます。サンプルは CLI を起動しません。
+2. 「＋ セッション追加」で信頼できるローカルディレクトリを選び、タイトルと指示を入力します。worktree を選ぶと、追加時にコミット済みの HEAD から agent/ 配下のブランチと専用作業ディレクトリを作成します。
+3. 未着手カードを実行中へ移動するか、詳細で「起動」を押します。現在は claude または muse に指示文を単一の位置引数として渡す想定です。先頭がハイフンの指示文は受け付けません。
+4. ログ末尾と要対応判定を確認します。「ターミナルを開く」で応答し、Ctrl+B の後に D で切り離せます。端末からも `tmux -L agent-kanban ls` で一覧を確認できます。
+5. 再起動して状態の復元を確認します。Issue / PR 番号がある場合、詳細に gh から取得したタイトルと状態を表示します。番号を押すとブラウザで開きます。
+
+## 構成
+
+```text
+src/main.tsx  React 画面 ── src/model.ts  表示・検索・時間計算
+       │ Tauri invoke（4秒ごとに list_sessions）
+src-tauri/src/main.rs  CRUD・seed・操作コマンド
+       ├── lib.rs   Session / Agent / Store ── sessions.json
+       ├── tmux.rs  起動・capture-pane・要対応判定・端末
+       ├── git.rs   ブランチ・worktree 作成と削除・変更数
+       └── gh.rs    Issue / PR 情報・ブラウザ起動
+```
+
+保存先は Tauri の app data dir（Linux は通常 ~/.local/share/dev.agent-kanban.desktop、macOS は ~/Library/Application Support/dev.agent-kanban.desktop）。指示文は JSON に平文保存され、CLI 引数にも含まれるため秘密情報は入力しないでください。ログはメモリ上だけに保持します。worktree は同じディレクトリの worktrees/ 配下です。
+
+### 操作の範囲
+
+- 一時停止と再開はペインのプロセスに STOP / CONT を送ります。子プロセスが動き続ける場合があります。一時停止中に別の状態へ移すと再開します。
+- 実行中・要対応のセッションを監視し、出力の最終行から判定します。誤検知や見落としがあり、tmux ペイン消失時は正常終了でもエラー停止として扱います。ペイン消失後の再開は元の指示で新規起動します。
+- レビュー可・完了は手動です。未着手への移動、完了、アーカイブはプロセスを終了しません。アーカイブは一覧から隠し、削除コマンドはレコードのみを消します。作業終了後の tmux 終了と worktree 整理は手動です。
+
+## 検証
+
+```sh
+pnpm run typecheck
+pnpm run lint
+pnpm run test
+pnpm exec vite build
+cd src-tauri
+cargo test --no-default-features --lib
+cargo check --all-targets
+cargo clippy --all-targets
+```
+
+コアのテストは WebKitGTK なしで実行できます。GitHub Actions では Ubuntu 上でコアテスト後に GUI 依存を導入し、デスクトップ部分も check と clippy の対象にします。

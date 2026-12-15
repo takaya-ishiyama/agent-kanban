@@ -1,0 +1,7 @@
+{
+  "productName":"agent-kanban","version":"0.1.0","identifier":"dev.agent-kanban.desktop",
+  "build":{"beforeDevCommand":"pnpm exec vite dev --host 127.0.0.1 --port 1420 --strictPort","devUrl":"http://127.0.0.1:1420","beforeBuildCommand":"pnpm exec vite build","frontendDist":"../dist"},
+  "app":{"withGlobalTauri":true,"windows":[{"title":"agent-kanban","width":1480,"height":880,"minWidth":920,"minHeight":600,"dragDropEnabled":false}],
+    "security":{"capabilities":[{"identifier":"main-window","windows":["main"],"permissions":["core:default","dialog:allow-open"]}],"csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"}},
+  "bundle":{"active":false,"icon":["icons/icon.png"]}
+}
