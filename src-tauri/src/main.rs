@@ -14,7 +14,7 @@ fn write(db: Db<'_>, f: impl FnOnce(&mut Store) -> Result<bool>) -> Result<Vec<S
 #[tauri::command]
 fn list_sessions(db: Db<'_>) -> Result<Vec<Session>> {
     write(db, |store| {
-        let mut dirty = false;
+        let mut dirty = store.detect_agent_sessions();
         for s in &mut store.sessions {
             if s.sample || !s.started || !matches!(s.status, Status::Running | Status::Attention) { continue; }
             match tmux::capture(&s.id) {
@@ -85,7 +85,7 @@ fn update_session(db: Db<'_>, id: String, status: Status) -> Result<Vec<Session>
                 tmux::signal(&id, false)?;
             }
             if status == Status::Running && (!s.started || tmux::capture(&id).is_err()) {
-                tmux::start(s)?;
+                s.launch(tmux::start)?;
                 s.started = true;
                 s.log.clear();
             }

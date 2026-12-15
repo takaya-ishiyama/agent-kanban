@@ -1,3 +1,4 @@
+mod agent_session;
 mod monitor;
 pub mod git;
 pub mod gh;
@@ -28,7 +29,7 @@ pub enum Status { Todo, Running, Attention, Review, Done, Paused, Archived }
 #[serde(rename_all="snake_case")]
 pub enum Reason { Waiting, Error }
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub enum Agent { Claude, Muse, Codex }
 
 impl Agent {
@@ -46,6 +47,10 @@ pub struct Session {
     pub branch: String,
     pub worktree_path: Option<String>,
     pub agent: Agent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_id: Option<String>,
+    #[serde(skip)]
+    codex_baseline: Option<agent_session::Baseline>,
     pub status: Status,
     pub attention_reason: Option<Reason>,
     pub issue_number: Option<u32>,
@@ -66,7 +71,8 @@ impl Session {
         let time = now();
         Self {
             id: uuid::Uuid::new_v4().simple().to_string(), title, project_path, instruction, agent,
-            branch: String::new(), worktree_path: None, status: Status::Todo, attention_reason: None,
+            branch: String::new(), worktree_path: None, agent_session_id: None, codex_baseline: None,
+            status: Status::Todo, attention_reason: None,
             issue_number: None, pr_number: None, created_at: time, updated_at: time,
             last_activity_at: time, sample: false, started: false, log: String::new(),
             monitor: Default::default(),
@@ -89,6 +95,10 @@ impl Session {
             return Err("未着手のみ編集できます".into());
         }
         let draft = Self::validated(title, path, instruction, agent)?;
+        if self.agent != draft.agent || self.project_path != draft.project_path {
+            self.agent_session_id = None;
+            self.codex_baseline = None;
+        }
         if self.project_path != draft.project_path {
             self.worktree_path = None;
         }
@@ -152,6 +162,10 @@ impl Store {
         fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp)
             .and_then(|mut f| f.write_all(&bytes))
             .and_then(|_| fs::rename(tmp, &self.path)).map_err(|e| e.to_string())
+    }
+
+    pub fn detect_agent_sessions(&mut self) -> bool {
+        agent_session::detect(&mut self.sessions)
     }
 }
 
