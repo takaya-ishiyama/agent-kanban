@@ -18,10 +18,7 @@ fn list_sessions(db: Db<'_>) -> Result<Vec<Session>> {
         for s in &mut store.sessions {
             if s.sample || !s.started || !matches!(s.status, Status::Running | Status::Attention) { continue; }
             match tmux::capture(&s.id) {
-                Ok(log) if log != s.log => {
-                    s.observe(log);
-                    dirty = true;
-                }
+                Ok(log) => dirty |= s.observe(log),
                 Err(e) if s.log != e => {
                     s.log = e;
                     s.change(Status::Attention, Some(Reason::Error));

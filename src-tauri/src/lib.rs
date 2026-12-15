@@ -1,3 +1,4 @@
+mod monitor;
 pub mod git;
 pub mod gh;
 pub mod tmux;
@@ -56,6 +57,8 @@ pub struct Session {
     pub started: bool,
     #[serde(skip_deserializing, default)]
     pub log: String,
+    #[serde(skip)]
+    monitor: monitor::Monitor,
 }
 
 impl Session {
@@ -66,6 +69,7 @@ impl Session {
             branch: String::new(), worktree_path: None, status: Status::Todo, attention_reason: None,
             issue_number: None, pr_number: None, created_at: time, updated_at: time,
             last_activity_at: time, sample: false, started: false, log: String::new(),
+            monitor: Default::default(),
         }
     }
 
@@ -108,25 +112,18 @@ impl Session {
         if !self.started || self.sample { return Err("未起動です".into()); }
         if text.trim().is_empty() { return Err("追加指示を入力してください".into()); }
         send(&self.id, text)?;
-        if self.status == Status::Attention { self.change(Status::Running, None); }
+        self.monitor = Default::default();
+        if matches!(self.status, Status::Attention | Status::Review) { self.change(Status::Running, None); }
         Ok(())
     }
 
     pub fn change(&mut self, status: Status, reason: Option<Reason>) {
+        if !matches!(status, Status::Running | Status::Attention) {
+            self.monitor = Default::default();
+        }
         self.status = status;
         self.attention_reason = if status == Status::Attention { Some(reason.unwrap_or(Reason::Waiting)) } else { None };
         self.updated_at = now();
-    }
-
-    pub fn observe(&mut self, log: String) {
-        if log == self.log { return; }
-        self.log = log;
-        self.last_activity_at = now();
-        if let Some(reason) = tmux::detect(&self.log) {
-            self.change(Status::Attention, Some(reason));
-        } else if self.status == Status::Attention {
-            self.change(Status::Running, None);
-        }
     }
 }
 
