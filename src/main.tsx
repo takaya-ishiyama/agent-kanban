@@ -10,7 +10,7 @@ declare global {
 }
 const { invoke } = window.__TAURI__.core;
 const keys = Object.keys(columns) as Column[];
-const agentName = (s: Session) => (s.agent === "Claude" ? "Claude Code" : "Muse");
+const agentName = (s: Session) => (s.agent === "Claude" ? "Claude Code" : s.agent === "Codex" ? "Codex" : "Muse");
 function GithubInfo({ session }: { session: Session }) {
   const [items, update] = useState<string[]>([]);
   const { id, issue_number, pr_number, sample } = session;
@@ -386,6 +386,7 @@ function App() {
             <select name="agent" aria-label="エージェント">
               <option value="Claude">Claude Code</option>
               <option>Muse</option>
+              <option>Codex</option>
             </select>
             <label>
               <input type="checkbox" name="worktree" /> worktree を作成

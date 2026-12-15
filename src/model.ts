@@ -14,7 +14,7 @@ export interface Session {
   instruction: string;
   branch: string;
   worktree_path: string | null;
-  agent: "Claude" | "Muse";
+  agent: "Claude" | "Muse" | "Codex";
   status: Status;
   attention_reason: "waiting" | "error" | null;
   issue_number: number | null;

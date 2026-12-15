@@ -28,11 +28,11 @@ pub enum Status { Todo, Running, Attention, Review, Done, Paused, Archived }
 pub enum Reason { Waiting, Error }
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
-pub enum Agent { Claude, Muse }
+pub enum Agent { Claude, Muse, Codex }
 
 impl Agent {
     pub fn executable(self) -> &'static str {
-        match self { Self::Claude => "claude", Self::Muse => "muse" }
+        match self { Self::Claude => "claude", Self::Muse => "muse", Self::Codex => "codex" }
     }
 }
 
