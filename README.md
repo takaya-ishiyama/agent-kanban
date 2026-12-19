@@ -4,7 +4,7 @@ Linux / macOS で Claude Code、Muse、Codex の作業を追う Tauri 2 デス�
 
 ## 開発環境
 
-Node.js 24、pnpm 12.21.0、Rust stable（rustup と Cargo）、Git、tmux が必要です。GitHub 連携には認証済みの gh を使います。利用するエージェントの CLI をインストールして認証し、起動元の PATH から実行できるようにしてください。
+Node.js 24、pnpm 12.21.0、Rust stable（rustup と Cargo）、Git、tmux が必要です。GitHub 連携には認証済みの gh を使います。利用するエージェントの CLI をインストールして認証し、起動元の PATH から実行できるようにするか、後述の環境変数でコマンドを指定してください。
 
 ### Linux（Ubuntu 24.04）
 
@@ -41,6 +41,23 @@ pnpm run dev
 3. 未着手カードを実行中へ移動するか、詳細で「起動」を押します。現在は claude、muse または codex に指示文を単一の位置引数として渡す想定です。先頭がハイフンの指示文は受け付けません。
 4. ログ末尾と要対応判定を確認します。「ターミナルを開く」で応答し、Ctrl+B の後に D で切り離せます。端末からも `tmux -L agent-kanban ls` で一覧を確認できます。
 5. 再起動して状態の復元を確認します。Issue / PR 番号がある場合、詳細に gh から取得したタイトルと状態を表示します。番号を押すとブラウザで開きます。
+
+## エージェントのコマンド指定
+
+既定では PATH 上の `claude` / `muse` / `codex` を起動します。別の場所にある CLI を使いたい場合や、固定の引数を付けたい場合は、環境変数でエージェントごとに上書きできます。TUI版も同じ環境変数を使います。
+
+```sh
+export AGENT_KANBAN_CODEX_CMD="$HOME/workspace/tools/codex/bin/codex"
+export AGENT_KANBAN_CLAUDE_CMD="claude"
+export AGENT_KANBAN_MUSE_CMD="muse"
+pnpm run dev
+```
+
+- 未設定または空なら従来どおり PATH のコマンドを使います。新規起動と resume（`codex resume <id>` / `claude --resume <id>`）のどちらにも適用されます。
+- パスに空白が含まれる場合は引用符で囲みます。固定の引数も続けられます。例: `AGENT_KANBAN_CODEX_CMD='"/opt/my tools/codex" -c model=x'`
+- シェルは経由しません。引用符は単語の分割にだけ使われ、`~` や `$HOME` の展開、パイプ、リダイレクトは行われません（上の例のように、設定する時点でシェルに展開させてください）。指示文と resume の ID は、常に最後の1引数としてそのまま渡ります。
+- 引用符が閉じていないなど、解釈できない指定は起動せずにエラーとして表示します。
+- 環境変数はアプリの起動元の環境から読みます。デスクトップから起動する場合は、その起動環境に設定されている必要があります（シェルで export しただけでは届かないことがあります）。
 
 ## 詳細パネルの操作
 

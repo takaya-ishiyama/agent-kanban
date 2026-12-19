@@ -17,7 +17,7 @@ fn cmd() -> Command {
     c
 }
 
-pub fn start(s: &Session, argv: &[&str]) -> Result<()> {
+pub fn start(s: &Session, argv: &[String]) -> Result<()> {
     // Multiple argv entries avoid tmux's single-command shell evaluation.
     run(cmd().args(["new-session", "-d", "-x", "200", "-y", "50", "-s", &s.id, "-c",
         s.launch_dir(), "--"]).args(argv)).map(drop)

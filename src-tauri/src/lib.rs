@@ -36,6 +36,16 @@ impl Agent {
     pub fn executable(self) -> &'static str {
         match self { Self::Claude => "claude", Self::Muse => "muse", Self::Codex => "codex" }
     }
+    /// Environment variable overriding the launch command (path plus
+    /// optional fixed arguments); unset or blank means the bare
+    /// `executable()` name, resolved through PATH.
+    pub fn command_env(self) -> &'static str {
+        match self {
+            Self::Claude => "AGENT_KANBAN_CLAUDE_CMD",
+            Self::Muse => "AGENT_KANBAN_MUSE_CMD",
+            Self::Codex => "AGENT_KANBAN_CODEX_CMD",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
