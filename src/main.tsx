@@ -286,7 +286,7 @@ function App() {
             <GithubInfo key={detail.id} session={detail} />
             <h3>指示文</h3>
             <p>{detail.instruction}</p>
-            {detail.status === "todo" && (
+            {detail.status === "todo" && !detail.started && (
               <button
                 disabled={busy}
                 onClick={() => {
@@ -298,6 +298,9 @@ function App() {
               >
                 編集
               </button>
+            )}
+            {detail.status === "todo" && detail.started && !detail.sample && (
+              <p>起動済みのため編集できません。指示の変更は追加指示で送ってください。</p>
             )}
             {detail.started && !detail.sample && (
               <form

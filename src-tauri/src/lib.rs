@@ -101,6 +101,9 @@ impl Session {
     }
 
     pub fn edit(&mut self, title: &str, path: &str, instruction: &str, agent: Agent) -> Result<()> {
+        if self.started && !self.sample {
+            return Err("起動済みのため編集できません。指示の変更は追加指示で送ってください".into());
+        }
         if self.status != Status::Todo {
             return Err("未着手のみ編集できます".into());
         }
@@ -144,6 +147,32 @@ impl Session {
         self.status = status;
         self.attention_reason = if status == Status::Attention { Some(reason.unwrap_or(Reason::Waiting)) } else { None };
         self.updated_at = now();
+    }
+
+    pub fn transition(&mut self, status: Status) -> Result<()> {
+        // 未着手＝未指示。起動済みを戻すと編集できてしまい、編集後の
+        // 指示文が生きているセッションに渡らないまま消える。
+        if status == Status::Todo && self.status != Status::Todo && self.started && !self.sample {
+            return Err("起動済みのため未着手には戻せません。指示の変更は追加指示で送ってください".into());
+        }
+        if self.status == status && status != Status::Running {
+            return Ok(());
+        }
+        if !self.sample {
+            if status == Status::Paused {
+                if !self.started { return Err("未起動です".into()); }
+                tmux::signal(&self.id, true)?;
+            } else if self.status == Status::Paused {
+                tmux::signal(&self.id, false)?;
+            }
+            if status == Status::Running && (!self.started || tmux::capture(&self.id).is_err()) {
+                self.launch(tmux::start)?;
+                self.started = true;
+                self.log.clear();
+            }
+        }
+        self.change(status, None);
+        Ok(())
     }
 }
 
@@ -227,6 +256,31 @@ mod action_tests {
         s.status = Status::Running;
         assert!(s.edit("bad", ".", "task", Agent::Muse).is_err());
         assert_eq!(s.title, "new");
+    }
+
+    #[test]
+    fn started_cannot_return_to_todo_or_edit() {
+        let mut s = Session::new("x".into(), ".".into(), "task".into(), Agent::Claude);
+        // 未起動なら未着手へ戻せる。
+        s.status = Status::Review;
+        s.transition(Status::Todo).unwrap();
+        s.started = true;
+        for status in [Status::Running, Status::Attention, Status::Review, Status::Done, Status::Paused, Status::Archived] {
+            s.status = status;
+            let err = s.transition(Status::Todo).unwrap_err();
+            assert!(err.contains("未着手には戻せません"), "{err}");
+            assert_eq!(s.status, status);
+            let err = s.edit("y", ".", "next", Agent::Claude).unwrap_err();
+            assert!(err.contains("起動済みのため編集できません"), "{err}");
+            assert_eq!(s.title, "x");
+        }
+        // 旧データ等で既に未着手にいる起動済みも編集不可。
+        // 未着手のままの遷移は無操作で通る（実行中への移動は再開扱い）。
+        s.status = Status::Todo;
+        s.transition(Status::Todo).unwrap();
+        let err = s.edit("y", ".", "next", Agent::Claude).unwrap_err();
+        assert!(err.contains("起動済みのため編集できません"), "{err}");
+        assert_eq!(s.instruction, "task");
     }
 
     #[test]

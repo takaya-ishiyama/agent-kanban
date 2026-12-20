@@ -77,20 +77,7 @@ fn send_instruction(db: Db<'_>, id: String, text: String) -> Result<Vec<Session>
 fn update_session(db: Db<'_>, id: String, status: Status) -> Result<Vec<Session>> {
     write(db, |store| {
         let s = store.sessions.iter_mut().find(|s| s.id == id).ok_or("セッションがありません")?;
-        if !s.sample {
-            if status == Status::Paused {
-                if !s.started { return Err("未起動です".into()); }
-                tmux::signal(&id, true)?;
-            } else if s.status == Status::Paused {
-                tmux::signal(&id, false)?;
-            }
-            if status == Status::Running && (!s.started || tmux::capture(&id).is_err()) {
-                s.launch(tmux::start)?;
-                s.started = true;
-                s.log.clear();
-            }
-        }
-        s.change(status, None);
+        s.transition(status)?;
         Ok(true)
     })
 }
