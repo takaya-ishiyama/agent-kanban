@@ -97,6 +97,8 @@ src-tauri/src/main.rs  CRUD・seed・操作コマンド
 
 保存先は Tauri の app data dir（Linux は通常 ~/.local/share/dev.agent-kanban.desktop、macOS は ~/Library/Application Support/dev.agent-kanban.desktop）。指示文は JSON に平文保存され、CLI 引数にも含まれるため秘密情報は入力しないでください。ログはメモリ上だけに保持します。worktree は同じディレクトリの worktrees/ 配下です。
 
+TUI版と同時起動しても、保存時にディスクの現状とカード単位でマージされるため、片方の追加・変更・削除がもう片方の保存で消えることはありません（同じカードを両方で変更した場合は更新時刻の新しい方が残ります）。ただし相手の変更が画面に出るのは次回の保存時か再起動時です。
+
 ### 操作の範囲
 
 - 一時停止と再開はペインのプロセスに STOP / CONT を送ります。子プロセスが動き続ける場合があります。一時停止中に別の状態へ移すと再開します。
