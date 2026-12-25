@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { lane, badge, elapsed, matches, type Session } from "./model";
+import { dependencyWait, lane, badge, elapsed, matches, type Session } from "./model";
 const card = {
   status: "attention",
   attention_reason: "error",
@@ -22,4 +22,16 @@ it("combines project, state and text filters", () => {
 it("formats elapsed time", () => {
   expect(elapsed(60, 3720)).toBe("1時間 1分");
   expect(elapsed(60, 0)).toBe("0分");
+});
+it("shows dependency blockers only before launch", () => {
+  const todo: Session = { ...card, status: "todo", depends_on: ["a", "b"] };
+  const a: Session = { ...card, id: "a", status: "review" };
+  const b = { ...card, id: "b" };
+  expect(dependencyWait(todo, [a])).toBe("依存先が不明");
+  expect(dependencyWait(todo, [a, b])).toBe("依存先が要対応");
+  expect(dependencyWait(todo, [a, { ...b, status: "running" }])).toBe("依存待ち");
+  expect(dependencyWait(todo, [a, { ...b, status: "done" }])).toBeUndefined();
+  expect(dependencyWait({ ...todo, started: true }, [])).toBeUndefined();
+  expect(dependencyWait({ ...todo, status: "running" }, [])).toBeUndefined();
+  expect(dependencyWait({ ...todo, depends_on: [] }, [])).toBeUndefined();
 });

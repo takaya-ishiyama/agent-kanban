@@ -323,3 +323,14 @@ textarea {
   max-height: 100px;
   overflow: auto;
 }
+.dependencies {
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid #485367;
+  border-radius: 6px;
+}
+.dependencies label {
+  display: block;
+  padding: 4px;
+  cursor: pointer;
+}

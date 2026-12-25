@@ -1,40 +1,75 @@
 mod agent_session;
-mod monitor;
-pub mod git;
+mod dependencies;
 pub mod gh;
+pub mod git;
+mod monitor;
 pub mod tmux;
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, process::Command, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 pub type Result<T> = std::result::Result<T, String>;
 
 pub fn run(cmd: &mut Command) -> Result<String> {
-    let out = cmd.output().map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+    let out = cmd
+        .output()
+        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
     if !out.status.success() {
-        return Err(format!("{:?}: {} {}", cmd.get_program(), out.status, String::from_utf8_lossy(&out.stderr)));
+        return Err(format!(
+            "{:?}: {} {}",
+            cmd.get_program(),
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
 }
 
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-#[serde(rename_all="snake_case")]
-pub enum Status { Todo, Running, Attention, Review, Done, Paused, Archived }
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Todo,
+    Running,
+    Attention,
+    Review,
+    Done,
+    Paused,
+    Archived,
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-#[serde(rename_all="snake_case")]
-pub enum Reason { Waiting, Error }
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    Waiting,
+    Error,
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
-pub enum Agent { Claude, Muse, Codex }
+pub enum Agent {
+    Claude,
+    Muse,
+    Codex,
+}
 
 impl Agent {
     pub fn executable(self) -> &'static str {
-        match self { Self::Claude => "claude", Self::Muse => "muse", Self::Codex => "codex" }
+        match self {
+            Self::Claude => "claude",
+            Self::Muse => "muse",
+            Self::Codex => "codex",
+        }
     }
     /// Environment variable overriding the launch command (path plus
     /// optional fixed arguments); unset or blank means the bare
@@ -59,6 +94,8 @@ pub struct Session {
     pub agent: Agent,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
     #[serde(skip)]
     codex_baseline: Option<agent_session::Baseline>,
     pub status: Status,
@@ -80,29 +117,56 @@ impl Session {
     pub fn new(title: String, project_path: String, instruction: String, agent: Agent) -> Self {
         let time = now();
         Self {
-            id: uuid::Uuid::new_v4().simple().to_string(), title, project_path, instruction, agent,
-            branch: String::new(), worktree_path: None, agent_session_id: None, codex_baseline: None,
-            status: Status::Todo, attention_reason: None,
-            issue_number: None, pr_number: None, created_at: time, updated_at: time,
-            last_activity_at: time, sample: false, started: false, log: String::new(),
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            title,
+            project_path,
+            instruction,
+            agent,
+            branch: String::new(),
+            worktree_path: None,
+            agent_session_id: None,
+            depends_on: Vec::new(),
+            codex_baseline: None,
+            status: Status::Todo,
+            attention_reason: None,
+            issue_number: None,
+            pr_number: None,
+            created_at: time,
+            updated_at: time,
+            last_activity_at: time,
+            sample: false,
+            started: false,
+            log: String::new(),
             monitor: Default::default(),
         }
     }
 
     pub fn validated(title: &str, path: &str, instruction: &str, agent: Agent) -> Result<Self> {
         let dir = fs::canonicalize(path).map_err(|e| e.to_string())?;
-        if !dir.is_dir() || title.trim().is_empty() || instruction.trim().is_empty()
-            || instruction.trim_start().starts_with('-') {
-            return Err("ディレクトリ・タイトル・指示文を確認してください（先頭の - は不可）".into());
+        if !dir.is_dir()
+            || title.trim().is_empty()
+            || instruction.trim().is_empty()
+            || instruction.trim_start().starts_with('-')
+        {
+            return Err(
+                "ディレクトリ・タイトル・指示文を確認してください（先頭の - は不可）".into(),
+            );
         }
-        let mut s = Self::new(title.into(), dir.to_string_lossy().into_owned(), instruction.into(), agent);
+        let mut s = Self::new(
+            title.into(),
+            dir.to_string_lossy().into_owned(),
+            instruction.into(),
+            agent,
+        );
         s.branch = git::branch(&s.project_path).unwrap_or_default();
         Ok(s)
     }
 
     pub fn edit(&mut self, title: &str, path: &str, instruction: &str, agent: Agent) -> Result<()> {
         if self.started && !self.sample {
-            return Err("起動済みのため編集できません。指示の変更は追加指示で送ってください".into());
+            return Err(
+                "起動済みのため編集できません。指示の変更は追加指示で送ってください".into(),
+            );
         }
         if self.status != Status::Todo {
             return Err("未着手のみ編集できます".into());
@@ -132,11 +196,17 @@ impl Session {
     }
 
     fn send_with(&mut self, text: &str, send: impl FnOnce(&str, &str) -> Result<()>) -> Result<()> {
-        if !self.started || self.sample { return Err("未起動です".into()); }
-        if text.trim().is_empty() { return Err("追加指示を入力してください".into()); }
+        if !self.started || self.sample {
+            return Err("未起動です".into());
+        }
+        if text.trim().is_empty() {
+            return Err("追加指示を入力してください".into());
+        }
         send(&self.id, text)?;
         self.monitor = Default::default();
-        if matches!(self.status, Status::Attention | Status::Review) { self.change(Status::Running, None); }
+        if matches!(self.status, Status::Attention | Status::Review) {
+            self.change(Status::Running, None);
+        }
         Ok(())
     }
 
@@ -145,7 +215,11 @@ impl Session {
             self.monitor = Default::default();
         }
         self.status = status;
-        self.attention_reason = if status == Status::Attention { Some(reason.unwrap_or(Reason::Waiting)) } else { None };
+        self.attention_reason = if status == Status::Attention {
+            Some(reason.unwrap_or(Reason::Waiting))
+        } else {
+            None
+        };
         self.updated_at = now();
     }
 
@@ -153,14 +227,18 @@ impl Session {
         // 未着手＝未指示。起動済みを戻すと編集できてしまい、編集後の
         // 指示文が生きているセッションに渡らないまま消える。
         if status == Status::Todo && self.status != Status::Todo && self.started && !self.sample {
-            return Err("起動済みのため未着手には戻せません。指示の変更は追加指示で送ってください".into());
+            return Err(
+                "起動済みのため未着手には戻せません。指示の変更は追加指示で送ってください".into(),
+            );
         }
         if self.status == status && status != Status::Running {
             return Ok(());
         }
         if !self.sample {
             if status == Status::Paused {
-                if !self.started { return Err("未起動です".into()); }
+                if !self.started {
+                    return Err("未起動です".into());
+                }
                 tmux::signal(&self.id, true)?;
             } else if self.status == Status::Paused {
                 tmux::signal(&self.id, false)?;
@@ -192,15 +270,43 @@ impl Store {
     }
 
     pub fn save(&self) -> Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
         use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
         let tmp = self.path.with_extension("tmp");
         let mut data = serde_json::to_value(&self.sessions).map_err(|e| e.to_string())?;
-        for item in data.as_array_mut().unwrap() { item.as_object_mut().unwrap().remove("log"); }
+        for item in data.as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().remove("log");
+        }
         let bytes = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
-        fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp)
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .open(&tmp)
             .and_then(|mut f| f.write_all(&bytes))
-            .and_then(|_| fs::rename(tmp, &self.path)).map_err(|e| e.to_string())
+            .and_then(|_| fs::rename(tmp, &self.path))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let mut dirty = self.detect_agent_sessions();
+        for s in &mut self.sessions {
+            if s.sample || !s.started || !matches!(s.status, Status::Running | Status::Attention) {
+                continue;
+            }
+            match tmux::capture(&s.id) {
+                Ok(log) => dirty |= s.observe(log),
+                Err(e) if s.log != e => {
+                    s.log = e;
+                    s.change(Status::Attention, Some(Reason::Error));
+                    dirty = true;
+                }
+                _ => {}
+            }
+        }
+
+        dirty | self.start_ready()
     }
 
     pub fn detect_agent_sessions(&mut self) -> bool {
@@ -242,14 +348,25 @@ mod action_tests {
         s.created_at = 1;
         s.updated_at = 0;
         s.branch = "stale".into();
-        for (title, path, task) in [(" ", ".", "ok"), ("x", "Cargo.toml", "ok"), ("x", ".", " "), ("x", ".", " -flag")] {
+        for (title, path, task) in [
+            (" ", ".", "ok"),
+            ("x", "Cargo.toml", "ok"),
+            ("x", ".", " "),
+            ("x", ".", " -flag"),
+        ] {
             assert!(s.edit(title, path, task, Agent::Muse).is_err());
         }
         assert_eq!(s.title, "old");
         s.edit("new", ".", "next", Agent::Codex).unwrap();
-        assert_eq!((s.id.as_str(), s.created_at, s.status), (id.as_str(), 1, Status::Todo));
+        assert_eq!(
+            (s.id.as_str(), s.created_at, s.status),
+            (id.as_str(), 1, Status::Todo)
+        );
         assert!(s.updated_at > 0);
-        assert_eq!(s.project_path, fs::canonicalize(".").unwrap().to_string_lossy());
+        assert_eq!(
+            s.project_path,
+            fs::canonicalize(".").unwrap().to_string_lossy()
+        );
         assert_eq!(s.branch, git::branch(".").unwrap_or_default());
         assert_eq!(s.instruction, "next");
         assert_eq!(s.agent.executable(), "codex");
@@ -265,7 +382,14 @@ mod action_tests {
         s.status = Status::Review;
         s.transition(Status::Todo).unwrap();
         s.started = true;
-        for status in [Status::Running, Status::Attention, Status::Review, Status::Done, Status::Paused, Status::Archived] {
+        for status in [
+            Status::Running,
+            Status::Attention,
+            Status::Review,
+            Status::Done,
+            Status::Paused,
+            Status::Archived,
+        ] {
             s.status = status;
             let err = s.transition(Status::Todo).unwrap_err();
             assert!(err.contains("未着手には戻せません"), "{err}");
@@ -296,7 +420,8 @@ mod action_tests {
         s.send_with("-x $(echo hi)", |target, text| {
             assert_eq!((target, text), (id.as_str(), "-x $(echo hi)"));
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(s.status, Status::Running);
         assert!(s.attention_reason.is_none());
     }

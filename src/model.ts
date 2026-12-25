@@ -6,7 +6,7 @@ export const columns = {
   done: "完了",
 };
 export type Column = keyof typeof columns;
-export type Status = Column | "paused";
+export type Status = Column | "paused" | "archived";
 export interface Session {
   id: string;
   title: string;
@@ -16,6 +16,7 @@ export interface Session {
   worktree_path: string | null;
   agent: "Claude" | "Muse" | "Codex";
   agent_session_id?: string | null;
+  depends_on?: string[];
   status: Status;
   attention_reason: "waiting" | "error" | null;
   issue_number: number | null;
@@ -29,13 +30,15 @@ export interface Session {
 }
 export const lane = (s: Status) => (s === "paused" ? "running" : s);
 export const badge = (s: Session) =>
-  s.status === "paused"
-    ? "一時停止"
-    : s.status === "attention"
-      ? s.attention_reason === "error"
-        ? "エラー停止"
-        : "返答待ち"
-      : columns[s.status];
+  s.status === "archived"
+    ? "アーカイブ"
+    : s.status === "paused"
+      ? "一時停止"
+      : s.status === "attention"
+        ? s.attention_reason === "error"
+          ? "エラー停止"
+          : "返答待ち"
+        : columns[s.status];
 export const nameOf = (path: string) => path.split("/").pop() || path;
 export function matches(s: Session, project: string, status: string, q: string) {
   return (
@@ -52,4 +55,19 @@ export function elapsed(start: number, end: number) {
   return minutes >= 60
     ? Math.floor(minutes / 60) + "時間 " + (minutes % 60) + "分"
     : minutes + "分";
+}
+
+export function dependencyWait(card: Session, all: Session[]) {
+  if (card.status !== "todo" || card.started) return;
+  const statuses = card.depends_on?.map((id) => all.find((s) => s.id === id)?.status);
+  if (statuses?.includes("attention")) return "依存先が要対応";
+  if (statuses?.includes(undefined)) return "依存先が不明";
+  if (statuses?.some((status) => status !== "review" && status !== "done")) return "依存待ち";
+}
+
+export function dependencyLabel(id: string, all: Session[]) {
+  const s = all.find((item) => item.id === id);
+  return s
+    ? s.title + "（" + (s.status === "attention" ? "要対応" : badge(s)) + "）"
+    : "不明（" + id + "）";
 }
