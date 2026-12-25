@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { columns, lane, nameOf, badge, matches, elapsed, type Session, type Column } from "./model";
+import {
+  dependencyWait,
+  dependencyLabel,
+  columns,
+  lane,
+  nameOf,
+  badge,
+  matches,
+  elapsed,
+  type Session,
+  type Column,
+} from "./model";
 import "./style.css";
 
 declare global {
@@ -44,7 +55,7 @@ function GithubInfo({ session }: { session: Session }) {
   );
 }
 function App() {
-  const [all, set] = useState<Session[]>([]),
+  const [sessions, set] = useState<Session[]>([]),
     [project, pick] = useState(""),
     [filter, select] = useState(""),
     [q, search] = useState("");
@@ -58,6 +69,7 @@ function App() {
   const dialog = useRef<HTMLDialogElement>(null),
     version = useRef(0),
     pending = useRef(false);
+  const all = sessions.filter((s) => s.status !== "archived");
   const detail = all.find((s) => s.id === id);
   const projects = [...new Set(all.map((s) => s.project_path))];
   const scope = all.filter((s) => !project || project === s.project_path);
@@ -78,7 +90,9 @@ function App() {
       const data = await invoke<Session[]>(cmd, args);
       if (v === version.current) {
         set(data);
-        pick((old) => (data.some((s) => s.project_path === old) ? old : ""));
+        pick((old) =>
+          data.some((s) => s.status !== "archived" && s.project_path === old) ? old : "",
+        );
       }
       return true;
     } catch (e) {
@@ -226,7 +240,7 @@ function App() {
                     <div className="row">
                       <span title={s.project_path}>{nameOf(s.project_path)}</span>
                       <label className={s.attention_reason === "waiting" ? "waiting" : s.status}>
-                        {badge(s)}
+                        {dependencyWait(s, sessions) ?? badge(s)}
                       </label>
                     </div>
                     <button className="title" onClick={() => show(s.id)}>
@@ -282,6 +296,16 @@ function App() {
             <p>
               {detail.worktree_path || detail.project_path} · {detail.branch}
             </p>
+            {!!detail.depends_on?.length && (
+              <section>
+                <strong>依存先　{dependencyWait(detail, sessions)}</strong>
+                <ul>
+                  {detail.depends_on.map((dep) => (
+                    <li key={dep}>{dependencyLabel(dep, sessions)}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {refs(detail)}
             <GithubInfo key={detail.id} session={detail} />
             <h3>指示文</h3>
@@ -376,6 +400,7 @@ function App() {
                 project_path: dir,
                 instruction: data.get("instruction"),
                 agent: data.get("agent"),
+                depends_on: data.getAll("depends_on"),
                 worktree: data.has("worktree"),
                 issue_number: Number(data.get("issue")) || null,
                 pr_number: Number(data.get("pr")) || null,
@@ -452,6 +477,30 @@ function App() {
               <input name="pr" type="number" min="1" placeholder="PR #" />
             </div>
           )}
+          <fieldset className="dependencies">
+            <legend>依存先（複数選択可）</legend>
+            {all
+              .filter((s) => !s.sample && s.id !== editing?.id)
+              .map((s) => (
+                <label key={s.id}>
+                  <input
+                    type="checkbox"
+                    name="depends_on"
+                    value={s.id}
+                    defaultChecked={editing?.depends_on?.includes(s.id)}
+                  />
+                  {dependencyLabel(s.id, all)}
+                </label>
+              ))}
+            {editing?.depends_on
+              ?.filter((dep) => !all.some((s) => s.id === dep && !s.sample))
+              .map((dep) => (
+                <label key={dep}>
+                  <input type="checkbox" name="depends_on" value={dep} defaultChecked />
+                  {dependencyLabel(dep, sessions)}
+                </label>
+              ))}
+          </fieldset>
           {error && <p role="alert">{error}</p>}
           <div className="row">
             <button type="button" onClick={() => dialog.current?.close()}>
